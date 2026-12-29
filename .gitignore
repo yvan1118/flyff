@@ -1,0 +1,6 @@
+__pycache__/
+.samples/
+采集素材/
+build/
+dist/
+*.spec

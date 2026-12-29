@@ -1,0 +1,9 @@
+path: "E:/Workpace/ExeWorkspace/FFly"
+train:
+  - build/yolo_extra/images/train
+  - 训练标注/近身补标/images/train
+val: build/yolo_extra/images/val
+names:
+  0: 红蘑菇
+  1: 甲虫
+  2: 独眼蝠
