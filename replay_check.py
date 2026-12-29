@@ -182,6 +182,10 @@ def replay_spirit_edge(samples, detector, log):
 
 
 def replay(samples, log):
+    from dataclasses import replace
+    from heading import heading
+    from map_guide import angle_between
+
     def sample(name):
         path = samples / (name + ".png")
         frame = cv2.imdecode(np.fromfile(path, dtype=np.uint8), cv2.IMREAD_COLOR)
@@ -204,6 +208,33 @@ def replay(samples, log):
 
     select()
     log("回放确认普通怪物连续两帧通过选怪")
+    # 复用实拍地形、角色朝向和地图标记，单独重组空视野下的两类方向。
+    for name, aligned in (("patrol_before", False), ("patrol_turned", True)):
+        scene, hud = sample(name)
+        scout = Battle(Options(limited=False, heal=False))
+        for t in (0., .15):
+            area = scout.area
+            area.observe(scene, hud.scale, t, force=True)
+            forward = heading(scene, hud.scale)
+            require(area.position is not None and forward, "巡逻回放缺少地图位置或朝向")
+            if aligned:
+                dots = tuple(p for p in area.current.dots if abs(angle_between(forward, p)) <= 17)
+                area.current = replace(area.current, dots=dots)
+            action = scout.hunt.plan(scene, hud, t, area, scout.search, scout.danger)
+            require(action and not action.point and not action.jump, "地图寻怪误点或误跳")
+            if not t:
+                require(not action.has_input, "单帧橙点触发了走动")
+        require(action.stride == "W" if aligned else bool(action.camera), "怪群朝向与走动不符")
+    log("怪群回放通过，侧方先转向，前方连续确认后短按前进，未点地或跳跃")
+    contact = Battle(Options(limited=False, heal=False))
+    start = sample("proof_px_latest_start")
+    contact.decide(*start, 0)
+    require(contact.decide(*start, .2).attack, "近身保护回放未选中怪物")
+    locked = sample("proof_px_latest1")
+    for i in range(9):
+        action = contact.decide(*locked, .35 + i * .55)
+        require(contact.close_lock and not action.has_input, "近身等待首次伤害时误跳或取消")
+    log("近身保护回放通过，实拍满血锁定画面持续 4.4 秒，未跳跃、补点或取消")
     if getattr(sys, "frozen", False):
         from yolo_vision import Detector, Vision
         from targets import tracked_aims

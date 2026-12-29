@@ -410,17 +410,42 @@ class EngagementLoopTests(unittest.TestCase):
 
     def test_slow_lock_still_enables_jump(self):
         self.chase()
-        for t in (2.2, 2.8, 3.4):
+        for t in (2.2, 2.8, 3.4, 4, 4.6, 5.2):
             self.assertFalse(self.see(t, hp=.85).has_input)
-        self.assertTrue(self.see(4, hp=.85).jump)
+        self.assertTrue(self.see(5.8, hp=.85).jump)
 
     def test_jump_on_partly_injured_monster_and_no_double_jump(self):
         self.chase()
-        for t in (.4, 1, 1.6):
+        for t in (.4, 1, 1.6, 2.2, 2.8, 3.4):
             self.assertFalse(self.see(t, hp=.64).has_input)
-        self.assertTrue(self.see(2.2, hp=.64).jump)
-        self.assertFalse(self.see(2.4, hp=.64).has_input)
-        self.assertFalse(self.see(4, hp=.59).has_input)
+        self.assertTrue(self.see(4, hp=.64).jump)
+        self.assertFalse(self.see(4.2, hp=.64).has_input)
+        self.assertFalse(self.see(5, hp=.59).has_input)
+
+    def test_first_hit_delays_from_log_do_not_jump(self):
+        for delay, hp in ((2.28, .98), (2.70, .89)):
+            with self.subTest(delay=delay):
+                self.battle = Battle(Options(radius=24, limited=False))
+                self.chase()
+                for dt in (0, .5, 1, 1.5, 2, 2.25):
+                    self.assertFalse(self.see(.29 + dt, hp=1).has_input)
+                self.assertFalse(self.see(.29 + delay, hp=hp).has_input)
+                self.assertTrue(self.battle.damage_seen)
+                self.assertFalse(self.see(5, hp=hp).has_input)
+
+    def test_contact_in_one_frame_blocks_jump_until_target_changes(self):
+        self.chase()
+        with patch("battle.near_center", return_value=(646, 364)):
+            self.assertFalse(self.see(.4, hp=1).has_input)
+        for t in (1, 1.6, 2.2, 2.8, 3.4, 4, 5, 6, 7, 8, 9):
+            self.assertFalse(self.see(t, hp=1).has_input)
+        self.assertTrue(self.see(10.6, hp=1).cancel_target)
+
+    def test_reaching_estimated_target_without_lock_corners_prevents_jump(self):
+        self.chase()
+        for t in (.4, 1, 1.6, 2.2, 2.8, 3.4, 4, 5, 6):
+            self.assertFalse(self.see(t, (2, 0), 1).has_input)
+        self.assertIsNone(self.battle.approach)
 
     def test_no_jump_with_map_progress(self):
         self.chase()

@@ -12,7 +12,7 @@ _CENTER = 220
 _MAX_STEP = 195
 
 
-def _ground_mask(patch: np.ndarray) -> np.ndarray:
+def _ground_mask(patch: np.ndarray, *, guided=False) -> np.ndarray:
     # 草地和土路以黄绿、黄褐色为主。排除水、阴影深处、灰色岩面、树冠和亮色文字。
     hsv = cv2.cvtColor(patch, cv2.COLOR_BGR2HSV)
     earthy = cv2.inRange(hsv, (13, 91, 56), (68, 250, 218))
@@ -28,6 +28,14 @@ def _ground_mask(patch: np.ndarray) -> np.ndarray:
     saturation = cv2.blur(hsv[:, :, 1], size)
     ground = ((cv2.blur(earthy, size) >= 235) & (variance < 19**2)
               & (texture < 6) & (saturation > 101))
+    if guided:
+        # 拉远镜头后草叶纹理更密。仅在整片黄绿草地内补认细碎斑点，
+        # 岩岸、水面、暗影和树冠仍须排除，不用膨胀填平横穿路线的障碍。
+        grass = cv2.inRange(hsv, (26, 145, 28), (48, 249, 210))
+        # 夜间亮度会减半，容许草叶中间的暗点，但不能放行整片深色或纯色。
+        ground |= ((cv2.blur(grass, size) >= 235) & (mean >= 43)
+                   & (variance > 3**2) & (variance < 25**2)
+                   & (texture < 9) & (saturation > 165))
     # 傍晚整片土路会变暗、偏红。仅在这类颜色占据多数时补认暗处的细纹理，
     # 避免把白天地面的局部阴影、纯色面板和粗糙墙体也当成路。
     dusk = cv2.inRange(hsv, (7, 56, 56), (18, 141, 126))
@@ -58,7 +66,7 @@ def _route_clear(clear: np.ndarray, px: int, py: int, retreat=False) -> bool:
 
 
 def ground_point(image: np.ndarray, scale: float, direction: tuple[float, float],
-                 step: float, *, retreat=False, permit=None) -> tuple[int, int] | None:
+                 step: float, *, retreat=False, permit=None, guided=False) -> tuple[int, int] | None:
     """返回游戏画面中的落脚点。方向以右、下为正，步长按界面缩放前的像素计。"""
     height, width = image.shape[:2]
     dx, dy = direction
@@ -71,7 +79,7 @@ def ground_point(image: np.ndarray, scale: float, direction: tuple[float, float]
     transform = np.float32([[scale, 0, cx - scale * c], [0, scale, cy - scale * c]])
     patch = cv2.warpAffine(image, transform, (2 * c + 1, 2 * c + 1),
                            flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP)
-    ground = _ground_mask(patch).astype(np.uint8)
+    ground = _ground_mask(patch, guided=guided).astype(np.uint8)
     # 大片枝叶、建筑遮挡人物时，缺乏判断附近地形的依据。
     if ground[c - 76:c + 76, c - 100:c + 100].mean() < (0.30 if retreat else 0.47):
         return None
@@ -84,13 +92,16 @@ def ground_point(image: np.ndarray, scale: float, direction: tuple[float, float]
     angle = atan2(dy, dx)
     radius = min(step, _MAX_STEP)
     offsets = (0, 10, -10, 20, -20, 27, -27, 34, -34)
+    if guided:
+        # 短按前进不能斜走，也不能用缩短的落点替代整段通行检查。
+        offsets = (0,)
     if retreat:
         offsets += (43, -43, 52, -52, 61, -61, 72, -72, 80, -80)
     for offset in offsets:
         ux, uy = cos(angle + radians(offset)), sin(angle + radians(offset))
         # 纵向受俯视透视压缩，沿当前射线缩短距离，避免额外偏转。
         reach = radius / hypot(ux, uy / 0.70)
-        for ratio in (1.0, 0.89, 0.79):
+        for ratio in ((1.0,) if guided else (1.0, 0.89, 0.79)):
             rx, ry = int(ux * reach * ratio * scale), int(uy * reach * ratio * scale)
             if dx * rx + dy * ry < cos(radians(81 if retreat else 35)) * hypot(dx, dy) * hypot(rx, ry):
                 continue

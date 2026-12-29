@@ -83,8 +83,9 @@ class NavigationTests(unittest.TestCase):
         self.chase()
         self.see(1.15, target=1)
         self.see(1.95, target=1)
-        self.assertTrue(self.see(2.75, target=1).jump)
-        for t in range(3, 10):
+        self.assertFalse(self.see(2.75, target=1).has_input)
+        self.assertTrue(self.see(3.65, target=1).jump)
+        for t in range(4, 10):
             self.assertFalse(self.see(t, target=.55).has_input)
 
     def test_finished_attack_reselects_in_half_a_second(self):
@@ -153,15 +154,16 @@ class NavigationTests(unittest.TestCase):
         self.chase()
         for t in (1.15, 1.95):
             self.assertFalse(self.see(t, target=1).has_input)
-        self.assertTrue(self.see(2.75, target=1).jump)
-        for t in (3.25, 4.2, 5.0):
+        self.assertFalse(self.see(2.75, target=1).has_input)
+        self.assertTrue(self.see(3.65, target=1).jump)
+        for t in (4.2, 5.1, 5.9):
             self.assertFalse(self.see(t, target=1).has_input)
-        move = self.see(5.8, target=1)
+        move = self.see(6.7, target=1)
         self.assertTrue(move.cancel_target)
         self.assertIsNone(move.point)
-        self.assertFalse(self.see(6.2, [self.near], target=1).has_input)
-        self.assertFalse(self.see(6.9, [self.near]).has_input)
-        self.assertFalse(self.see(7.1, [self.near]).has_input)
+        self.assertFalse(self.see(7.1, [self.near], target=1).has_input)
+        self.assertFalse(self.see(7.8, [self.near]).has_input)
+        self.assertFalse(self.see(8.0, [self.near]).has_input)
         alternate = (415, 315)
         self.assertFalse(self.see(12.4, [self.near, alternate]).has_input)
         self.assertEqual(self.see(12.6, [self.near, alternate]).point, (420, 433))

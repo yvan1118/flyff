@@ -11,6 +11,7 @@ from heading import heading
 from hud import Hud
 from lock_marker import near_center
 from map_guide import MapGuide
+from map_hunt import MapHunt
 from minimap import map_visible
 from navigation import Approach, Decision, Search
 from patrol import Patrol
@@ -113,6 +114,7 @@ class Battle:
         self.low_frames = 0
         self.misses = 0
         self.search = Search(self.side, self.guide)
+        self.hunt = MapHunt()
         self.approach = None
         self.clicked = None
         self.click_view = None
@@ -674,6 +676,7 @@ class Battle:
                                        and not (self.startup and ordinary_target(image, hud.scale)))):
             self.retaliation.clear()
             self.area.departure = None
+            self.hunt = MapHunt()
             self.candidate = self.clicked = self.approach = None
             self.target_hp = None
             self.search = Search(self.side, self.guide)
@@ -759,6 +762,13 @@ class Battle:
             if self.damage_seen or self.close_lock:
                 # 当前正在近身交战时，不因自己掉血重复点怪或中途切怪。
                 self.retaliation.clear()
+            # 一旦贴身，本次锁定不再脱困。锁定框被攻击特效遮住时也不能重新开跳。
+            # 远景小锁定框难识别时，再用本次已走近预计落点的位移佐证。
+            if self.approach and (self.close_lock or (
+                    self.aimed and self.aimed[0] is not None and self.area.position is not None
+                    and self.click_origin is not None and dist(self.click_origin, self.area.position) >= 1.4
+                    and dist(self.aimed[0], self.area.position) <= 2.5)):
+                self.approach = None
 
         if finishing:
             return Decision("食物已用完，等待当前战斗结束后停止")
@@ -928,6 +938,8 @@ class Battle:
             self.candidate = None
             return Decision("刚受到伤害，正在确认身边的攻击者")
         if self.options.scan:
+            if points or self.retaliation.active(now):
+                self.hunt = MapHunt()
             if self.patrol and self.patrol.departure is not None:
                 if points:
                     self.patrol.departure = None
@@ -938,6 +950,17 @@ class Battle:
                     wait = self._moving(image, hud, now)
                     if wait:
                         return wait
+            if (self.patrol and self.guide and not points and not self.retaliation.active(now)
+                    and not self.search.probe):
+                action = self.hunt.plan(image, hud, now, self.patrol, self.search, self.danger)
+                if action:
+                    self.candidate = None
+                    return action
+                # 没有可靠的怪群或通路时，只环视一轮。仍然逐帧观察地图和画面，
+                # 任何安全怪群出现都可立即恢复，不再每轮反向空转。
+                if self.search.turns >= 6:
+                    self.candidate = None
+                    return Decision("环视未见安全通路，等待怪群或可见目标")
             if (self.patrol and not points and not self.retaliation.active(now) and self.search.empty_views >= 3
                     and now >= self.search.next_turn and not self.search.probe):
                 self.search.empty_views = 0
@@ -945,6 +968,7 @@ class Battle:
                 if step:
                     self.candidate = None
                     self.search.after_stride()
+                    self.search.turns = 0
                     return step
             # 有攻击者贴身时，跳过为寻找更近目标而做的左右探看。
             if points and self.retaliation.suspect == points[0]:
@@ -1000,6 +1024,7 @@ class Battle:
         if not self.danger.can_start(location, now):
             return Decision("避开巨型怪附近的目标")
         self.danger.reset_motion()
+        self.hunt = MapHunt()
         self.misses += 1
         self.clicked = closest
         self.preview = None

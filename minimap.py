@@ -31,8 +31,8 @@ _RADIUS = np.hypot(_X + 0.5, _Y)
 _VALID = (_RADIUS >= 18) & (_RADIUS <= 69)
 
 
-def _dots(crop, scale):
-    """只保留橙色空心方框，按离角色的距离排序，供选择巡逻方向。"""
+def _dots(crop, scale, *, rounded=False):
+    """按距离提取橙点。只给寻怪补认圆角标记，巨怪避险仍使用原有严格条件。"""
     colors = crop.astype(np.float32)
     if scale != 1:
         # 抵消缩放带来的轮廓模糊。颜色和四边对比要求不变。
@@ -56,7 +56,14 @@ def _dots(crop, scale):
     clear = cv2.erode(warm.astype(np.uint8), np.ones((5, 5), np.uint8)) != 0
     nearby = ((distance >= 6) & clear & (count >= 14) & (contrast >= 28)
               & (red > 244) & (green >= 210))
-    centers = (((distance >= 10) | nearby) & (_RADIUS < 66) & (count >= 13) & (contrast > 21)
+    border = count >= 13
+    if rounded:
+        # 实拍的圆角点恰好缺四个角。四边中间各三点必须全在，且亮芯明显，
+        # 不把仅有两边的线条、箭头旁的残缺标记或整块橙色当作导航依据。
+        outline[::4, ::4] = 0
+        sides = cv2.filter2D(orange.astype(np.float32), -1, outline)
+        border |= (distance >= 10) & (sides >= 12) & (contrast > 35)
+    centers = (((distance >= 10) | nearby) & (_RADIUS < 66) & border & (contrast > 21)
                & (red > 233) & (green > 194) & (blue < 150))
     score = np.where(centers, contrast + count, 0)
     peaks = (score == cv2.dilate(score, np.ones((5, 5), np.uint8))) & centers
@@ -105,7 +112,7 @@ def map_visible(image: np.ndarray, scale: float) -> bool:
 def read_dots(image: np.ndarray, scale: float) -> tuple[tuple[int, int], ...]:
     """仅凭圆框读取候选方向，地形单一时也可使用，不能据此判断位移。"""
     crop = _map_crop(image, scale)
-    return () if crop is None else _dots(crop, scale)
+    return () if crop is None else _dots(crop, scale, rounded=True)
 
 
 def take_map(image: np.ndarray, scale: float) -> Map | None:
@@ -129,7 +136,7 @@ def take_map(image: np.ndarray, scale: float) -> Map | None:
     power = (dx * dx + dy * dy) * weight * weight
     if np.count_nonzero(power) < 350:
         return None
-    return Map(gradient, power, mask, _dots(crop, scale), crop)
+    return Map(gradient, power, mask, _dots(crop, scale, rounded=True), crop)
 
 
 def _scores(anchor, current, pad, minimum=35000):

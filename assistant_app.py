@@ -445,6 +445,7 @@ class Assistant:
         self.settled_at = self.first_hover = None
         self.first_attack_start = time.monotonic()
         self.next_report = 0
+        self.next_hunt_report = 0
         self.next_stale_log = 0.
         self.first_empty = self.last_click = self.last_lock = None
         self.waiting_damage = False
@@ -982,6 +983,13 @@ class Assistant:
         self.controller = controller
         area = controller.area
         danger = controller.danger
+        if controller.hunt.report:
+            diagnostic(controller.hunt.report)
+            controller.hunt.report = None
+        if (not decision.has_input and decision.message.startswith(("怪群寻路", "环视未见"))
+                and now >= self.next_hunt_report):
+            diagnostic(f"{decision.message}，小地图标记 {len(area.current.dots) if area.current else 0} 个")
+            self.next_hunt_report = now + 2
         if danger.known:
             if danger.uncertain:
                 state = "定位待确认"

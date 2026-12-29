@@ -59,6 +59,10 @@ class Search:
         if not self.guided_scan:
             self.side *= -1
 
+    def turn_to(self, image, hud, now, mark):
+        """怪群方向由本帧重新计算，复用原有的转速校准和转向后画面核验。"""
+        return self._turn(image, hud, now, self.side, empty=True, mark=mark)
+
     def _turn(self, image, hud, now, direction, drag=False, empty=False, mark=None):
         seconds = .055 if drag else Decision.camera_seconds
         if mark:
@@ -177,6 +181,7 @@ class Approach:
         self.position = None
         self.observe_at = 0
         self.still = 0
+        self.still_since = None
         self.jumped = False
 
     def check(self, image, hud, now, elapsed, position=None):
@@ -184,18 +189,21 @@ class Approach:
             return None
         current = snapshot(image)
         if self.previous is not None:
-            moved = position is not None and self.position is not None and dist(position, self.position) > 1.4
+            moved = position != self.position
             self.still = self.still + 1 if not moved and stationary(self.previous, current) else 0
         self.previous = current
         if not self.still:
             self.position = position
+            self.still_since = now
         self.observe_at = now + 0.48
-        if elapsed < 1.65 or self.still < 2:
+        # 首击有走近、抬手和伤害结算延迟。只在连续静止足够久且远离目标时尝试一次。
+        if self.still < 2 or (not self.jumped and (
+                elapsed < 3.25 or self.still < 4 or now - self.still_since < 2.4)):
             return None
         if not self.jumped:
             self.jumped = True
             self.previous = None
             self.still = 0
             self.observe_at = now + 1.35
-            return Decision("追怪受阻，空格跳跃", jump=True)
+            return Decision(f"追怪受阻，空格跳跃，锁定 {elapsed:.2f} 秒，连续静止 {now-self.still_since:.2f} 秒", jump=True)
         return Decision("跳跃后仍受阻，取消追击并暂避目标", cancel_target=True)
